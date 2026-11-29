@@ -89,6 +89,35 @@ func (r *Repo) Added(file, s string) (time.Time, bool) {
 	return time.Unix(sec, 0), true
 }
 
+// LastLine returns the date of the last commit that added or removed line
+// (a whole line, ignoring white space at its end) in file, and whether file
+// had it after that commit. It returns false when there is no such commit.
+func (r *Repo) LastLine(file, line string) (present bool, at time.Time, ok bool) {
+	if r == nil {
+		return false, time.Time{}, false
+	}
+	out, err := exec.Command("git", "-C", r.Dir, "log", "-1", "--format=%H %ct", "-G^"+regexp.QuoteMeta(line)+"[[:space:]]*$", "--", file).Output()
+	if err != nil {
+		return false, time.Time{}, false
+	}
+	f := strings.Fields(string(out))
+	if len(f) != 2 {
+		return false, time.Time{}, false
+	}
+	sec, err := strconv.ParseInt(f[1], 10, 64)
+	if err != nil {
+		return false, time.Time{}, false
+	}
+	// No blob: the commit removed the file.
+	blob, _ := exec.Command("git", "-C", r.Dir, "show", f[0]+":./"+file).Output()
+	for _, l := range strings.Split(string(blob), "\n") {
+		if strings.TrimRight(l, " \t\r") == line {
+			return true, time.Unix(sec, 0), true
+		}
+	}
+	return false, time.Unix(sec, 0), true
+}
+
 // Version is a release version X.Y.Z.
 type Version struct{ Major, Minor, Patch int }
 

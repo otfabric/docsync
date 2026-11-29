@@ -81,3 +81,62 @@ func TestAdded(t *testing.T) {
 		t.Fatalf("after an edit: %v %v, want %v", at, ok, want)
 	}
 }
+
+// TestLastLine dates the last commit that added or removed a whole line.
+func TestLastLine(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	dir := t.TempDir()
+	git := func(date string, args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com", "GIT_COMMITTER_NAME=t",
+			"GIT_COMMITTER_EMAIL=t@example.com", "GIT_AUTHOR_DATE="+date, "GIT_COMMITTER_DATE="+date)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	const file, mark = "RELEASE.md", "**Status:** draft"
+	if _, _, ok := Open(dir).LastLine(file, mark); ok {
+		t.Fatal("no repository: no date")
+	}
+	git("2026-01-01T00:00:00Z", "init", "-q")
+	r := &Repo{Dir: dir}
+	day := func(n int) time.Time { return time.Date(2026, 1, n, 0, 0, 0, 0, time.UTC) }
+	for _, st := range []struct {
+		day     int
+		body    string // "" removes the file
+		present bool
+		at      int // 0: no such commit
+	}{
+		{1, "## v1.1.0\n\n- A line `" + mark + "` marks a draft.\n", false, 0},
+		{2, "## v1.1.0\n\n" + mark + "  \n\n- A.\n", true, 2},
+		{3, "## v1.1.0\n\n" + mark + "\n\n- A, reworded.\n", true, 3},
+		{4, "## v1.1.0\n\n" + mark + "\n\n- B.\n", true, 3},
+		{5, "## v1.1.0\n\n- B.\n", false, 5},
+		{6, "## v1.1.0\n\n- C.\n", false, 5},
+		{7, "## v1.1.0\n\n" + mark + "\n\n- C.\n", true, 7},
+		{8, "", false, 8},
+	} {
+		p := filepath.Join(dir, file)
+		if st.body == "" {
+			if err := os.Remove(p); err != nil {
+				t.Fatal(err)
+			}
+		} else if err := os.WriteFile(p, []byte(st.body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		date := day(st.day).Format(time.RFC3339)
+		git(date, "add", "-A")
+		git(date, "commit", "-qm", "day")
+		present, at, ok := r.LastLine(file, mark)
+		if ok != (st.at > 0) || present != st.present || ok && !at.Equal(day(st.at)) {
+			t.Errorf("day %d: %v %v %v, want %v, day %d", st.day, present, at, ok, st.present, st.at)
+		}
+	}
+	if _, _, ok := (*Repo)(nil).LastLine(file, mark); ok {
+		t.Error("no repository: no date")
+	}
+}

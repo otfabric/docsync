@@ -1,5 +1,22 @@
 # docsync Releases
 
+## v0.6.0
+
+**Date:** 2026-11-29
+**Previous release:** v0.5.0
+
+### Added
+
+- DS-REL knows a draft section: while a line `**Status:** draft` stands between the heading of the newest section and its notes, the section does not need a tag. A release that is under development for longer than a day needs no `ignore` entry, which switched the whole rule off for that version.
+- The day to tag a section that was a draft starts with the commit that removes the line: the release pull request can finalize the notes without failing the check. Finalized notes that are not tagged within a day are reported as before.
+- DS-REL reports a draft whose version is tagged, a draft that is not the newest section, and a Status line with another value.
+
+### Changed
+
+- The DS-REL finding for an untagged section names the draft mark as a way out.
+
+---
+
 ## v0.5.0
 
 **Date:** 2026-11-16
