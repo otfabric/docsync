@@ -4,6 +4,7 @@
 package gitinfo
 
 import (
+	"fmt"
 	"os/exec"
 	"regexp"
 	"slices"
@@ -97,19 +98,16 @@ func (r *Repo) LastLine(file, line string) (present bool, at time.Time, ok bool)
 		return false, time.Time{}, false
 	}
 	out, err := exec.Command("git", "-C", r.Dir, "log", "-1", "--format=%H %ct", "-G^"+regexp.QuoteMeta(line)+"[[:space:]]*$", "--", file).Output()
-	if err != nil {
-		return false, time.Time{}, false
+	var commit string
+	var sec int64
+	if err == nil {
+		_, err = fmt.Sscan(string(out), &commit, &sec) // EOF when there is no commit
 	}
-	f := strings.Fields(string(out))
-	if len(f) != 2 {
-		return false, time.Time{}, false
-	}
-	sec, err := strconv.ParseInt(f[1], 10, 64)
 	if err != nil {
 		return false, time.Time{}, false
 	}
 	// No blob: the commit removed the file.
-	blob, _ := exec.Command("git", "-C", r.Dir, "show", f[0]+":./"+file).Output()
+	blob, _ := exec.Command("git", "-C", r.Dir, "show", commit+":./"+file).Output()
 	for _, l := range strings.Split(string(blob), "\n") {
 		if strings.TrimRight(l, " \t\r") == line {
 			return true, time.Unix(sec, 0), true

@@ -139,4 +139,7 @@ func TestLastLine(t *testing.T) {
 	if _, _, ok := (*Repo)(nil).LastLine(file, mark); ok {
 		t.Error("no repository: no date")
 	}
+	if _, _, ok := (&Repo{Dir: t.TempDir()}).LastLine(file, mark); ok {
+		t.Error("git fails: no date")
+	}
 }

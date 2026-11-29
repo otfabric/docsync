@@ -292,6 +292,14 @@ func TestReleaseDraft(t *testing.T) {
 	expect("finalized and forgotten", 30, "v0.2.0 has release notes since 2026-01-28 but "+stale)
 	git("2026-01-28T00:00:00Z", "tag", "v0.2.0")
 	expect("tagged", 30, "")
+	// The next section was never a draft: the mark of the one before it does
+	// not count.
+	next := "# Releases\n\n## v0.3.0\n\n- Next.\n\n---\n\n## v0.2.0\n\n- New.\n\n---\n"
+	writeFile(t, dir, "RELEASE.md", next)
+	expect("not committed", 30, "")
+	git("2026-01-30T00:00:00Z", "commit", "-qam", "v0.3.0")
+	expect("never a draft", 30, "")
+	expect("never a draft and forgotten", 31, "v0.3.0 has release notes since 2026-01-30 but "+stale)
 	notes(draft)
 	expect("tagged draft", 30, "v0.2.0 is tagged but its notes are still marked as a draft")
 	git("2026-01-30T00:00:00Z", "tag", "-d", "v0.2.0")
