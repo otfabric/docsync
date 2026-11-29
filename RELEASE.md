@@ -1,5 +1,21 @@
 # docsync Releases
 
+## v0.6.1
+
+**Status:** draft
+**Date:** 2026-11-29
+**Previous release:** v0.6.0
+
+### Fixed
+
+- The day to tag finalized notes starts when they reach the main line, not with the commit on the branch of the release pull request: DS-REL follows first parents, and a `pull_request` run of GitHub Actions does not count what only the pull request has. A release pull request that was open for longer than a day failed its own check.
+
+### Documentation
+
+- README: the states draft, finalized and published, and how to move to them.
+
+---
+
 ## v0.6.0
 
 **Date:** 2026-11-29

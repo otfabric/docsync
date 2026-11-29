@@ -231,7 +231,9 @@ var (
 // Now is the clock of the release check (tests replace it).
 var Now = time.Now
 
-// draft is the status of a section under development, draftLine its line.
+// draft is the status of a section under development, draftLine its line. A
+// section without a Status line is finalized, and published once its version
+// is tagged.
 const (
 	draft     = "draft"
 	draftLine = "**Status:** " + draft
@@ -244,7 +246,9 @@ const (
 //
 // A section is a draft while a line "**Status:** draft" stands between its
 // heading and its notes. A release under development stays a draft as long as
-// it takes; the day to tag it starts with the commit that removes the line.
+// it takes. Without the line it is finalized, and the day to tag it starts when
+// the removal reaches the main line; a release pull request may take longer
+// than that. Once it is tagged, it is published.
 func Release(r *Repo) []finding.Finding {
 	d := r.ReadDoc("RELEASE.md")
 	if d == nil {
@@ -346,8 +350,9 @@ func Release(r *Repo) []finding.Finding {
 
 // finalized returns when the notes under heading in file were committed, or
 // when the newest draft mark of file was removed if that was later. It returns
-// false when there is no such commit, or when the mark is removed in the work
-// tree only.
+// false when there is no such commit, or when the notes or the removal of the
+// mark are not on the main line yet, but in the work tree or in a pull request
+// that has not been merged.
 func finalized(g *gitinfo.Repo, file, heading string) (time.Time, bool) {
 	at, ok := g.Added(file, heading)
 	if !ok {
@@ -357,7 +362,7 @@ func finalized(g *gitinfo.Repo, file, heading string) (time.Time, bool) {
 	if !ok {
 		return at, true
 	}
-	if marked {
+	if marked || changed.IsZero() {
 		return time.Time{}, false
 	}
 	if changed.After(at) {

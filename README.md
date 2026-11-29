@@ -59,7 +59,7 @@ only `docs/api/` ([SECURITY.md](SECURITY.md)).
 | DS-SIG | A block of declarations without bodies (an API listing: `func (c *Client) Read(...) ...`, `type Config struct { ... }`, or method specifications) matches the code: the function, method, field or type exists, with the same parameter and result types. A parameter written by name only (`Close(ctx) error`) matches any type. |
 | DS-VER | "Requires Go 1.26", "Go 1.26+" and "Go 1.26 or later" match the `go` (or `toolchain`) directive; "built on go-x v1.2.3", "requires go-x v1.2.3", "go-x v1.2.3+" match the version `go.mod` requires of that OT Fabric module. The keyword must stand right before the module's name: "Fixed in go-x v1.0.1" or a "requires" elsewhere on the line is not a claim. |
 | DS-SEC | OT Fabric addresses are `@otfabric.io`; `SECURITY.md` names `security@otfabric.io` and it has a supported-versions table (`| Version | Supported |`), and the table supports the minor of the latest release tag (a row starting with `X.Y.x`, such as `0.8.x (latest: v0.8.2)`; an open-ended row, such as `0.6.6 and later`, `0.6+` or `>= 0.6`, that includes the latest tag; or a "Latest release" row). |
-| DS-REL | `RELEASE.md`: no section that copies most of the previous release (three or more bullets, more than half, word for word; status lines such as "None." repeat freely), and the newest section is tagged within a day of being committed, or is marked as a draft. |
+| DS-REL | `RELEASE.md`: no section that copies most of the previous release (three or more bullets, more than half, word for word; status lines such as "None." repeat freely), and the newest section is tagged within a day of reaching the main line, or is marked as a draft. |
 | DS-CMD | Every command of a CLI is mentioned in its documents (README.md and `docs/` by default). |
 | DS-FLAG | Every flag of a CLI is mentioned as `--name`. |
 | DS-EX | Every command line of the CLI in a `sh`, `bash`, `shell`, `zsh` or `console` block runs: known commands, known flags, required flags set. A console session whose output shows exit code 2 documents a usage error and is skipped. |
@@ -70,7 +70,7 @@ only `docs/api/` ([SECURITY.md](SECURITY.md)).
 The checks that need tags and history (DS-SEC's supported minor, DS-REL's untagged
 section) run only in a git work tree with its tags: check out with
 `fetch-depth: 0` in CI. DS-REL dates the newest section from the last commit
-that added its heading: a section that was folded away and written again dates
+of the main line that added its heading: a section that was folded away and written again dates
 from the new commit, and one not committed yet has no date.
 
 A release that is developed for longer than a day is marked as a draft, with a
@@ -85,11 +85,28 @@ first note:
 **Previous release:** v1.3.2
 ```
 
-A draft has no time limit; DS-REL checks everything else in it as usual. The
-release pull request removes the line. The day to tag the version starts with
-the commit that removes it, so the removal does not fail the check, and notes
-that were finalized and then forgotten are reported as before. Only the newest
-section can be a draft, a tagged one is reported, and so is any other status.
+A release section is in one of three states:
+
+| State | `RELEASE.md` | Tag | DS-REL |
+|---|---|---|---|
+| draft | with the Status line | none | no time limit; everything else in it is checked as usual |
+| finalized | without the Status line | none | to be tagged within a day of reaching the main line |
+| published | without the Status line | `vX.Y.Z` | a Status line is reported |
+
+Notes that were never a draft are finalized from the start. The release pull
+request removes the line. The day to tag the version starts when the removal
+(or notes that were never a draft) reaches the main line: docsync follows first
+parents, so a branch dates from its merge, and a `pull_request` run of GitHub
+Actions does not count what only the pull request has. The steps do not wait
+for each other: finalizing needs no tag, the required checks of the pull
+request and of the merged commit pass, and the tag follows. Notes that were
+finalized and then forgotten are reported, in other pull requests too; tag the
+version or mark the section as a draft again. Only the newest section can be a
+draft, and any other status is reported.
+
+To move to this state: add the line to the newest section if its release takes
+longer than a day, and remove `ignore` entries of DS-REL for untagged versions.
+Sections without the line need no change.
 
 Documents of history and plans are not checked: `RELEASE.md` (apart from
 DS-REL), `CHANGELOG.md`, `PLAN.md`, `ROADMAP.md`, `PROGRESS.md`, ADRs,

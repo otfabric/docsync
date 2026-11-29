@@ -307,6 +307,84 @@ func TestReleaseDraft(t *testing.T) {
 	expect("two drafts", 30, "v0.2.0 is marked as a draft but is not the newest section")
 }
 
+// TestReleasePullRequest: the day to tag finalized notes starts when they reach
+// the main line, so that a pull request that finalizes them, and stays open for
+// longer than that, passes; notes that were merged and forgotten do not, in no
+// pull request.
+func TestReleasePullRequest(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	for _, from := range []string{"draft", "heading"} {
+		t.Run(from, func(t *testing.T) {
+			dir := t.TempDir()
+			git := func(day int, args ...string) {
+				t.Helper()
+				date := time.Date(2026, 1, day, 0, 0, 0, 0, time.UTC).Format(time.RFC3339)
+				cmd := exec.Command("git", args...)
+				cmd.Dir = dir
+				cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com", "GIT_COMMITTER_NAME=t",
+					"GIT_COMMITTER_EMAIL=t@example.com", "GIT_AUTHOR_DATE="+date, "GIT_COMMITTER_DATE="+date)
+				if out, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("git %v: %v %s", args, err, out)
+				}
+			}
+			defer func(f func() time.Time) { check.Now = f }(check.Now)
+			expect := func(step, event string, n int, want bool) {
+				t.Helper()
+				t.Setenv("GITHUB_EVENT_NAME", event)
+				check.Now = func() time.Time { return time.Date(2026, 1, n, 12, 0, 0, 0, time.UTC) }
+				_, out, _ := run(t, "check", "--rules", "DS-REL", dir)
+				if got := strings.Contains(out, "v0.2.0 has release notes since "); got != want {
+					t.Errorf("%s, %s, day %d: reported %v, want %v:\n%s", step, event, n, got, want, out)
+				}
+			}
+			const old = "# Releases\n\n## v0.1.0\n\n- First.\n\n---\n"
+			section := func(status string) string {
+				return strings.Replace(old, "## v0.1.0", "## v0.2.0\n\n"+status+"- New.\n\n---\n\n## v0.1.0", 1)
+			}
+			git(1, "init", "-q", "-b", "main")
+			writeFile(t, dir, "RELEASE.md", old)
+			git(1, "add", ".")
+			git(1, "commit", "-qm", "v0.1.0")
+			git(1, "tag", "v0.1.0")
+			if from == "draft" {
+				writeFile(t, dir, "RELEASE.md", section("**Status:** draft\n\n"))
+				git(1, "commit", "-qam", "draft")
+			}
+			git(2, "checkout", "-qb", "release")
+			writeFile(t, dir, "RELEASE.md", section(""))
+			git(2, "commit", "-qam", "finalize")
+			git(3, "commit", "-qm", "later", "--allow-empty")
+
+			// What GitHub checks: the merge of the pull request into main.
+			git(3, "checkout", "-q", "--detach", "main")
+			git(3, "merge", "-q", "--no-ff", "-m", "pull request", "release")
+			expect("in review", "pull_request", 9, false)
+			expect("merged on the main line", "push", 9, true)
+
+			// Merged on day 10 with a merge commit or a squash, the day starts then.
+			for _, how := range []string{"--no-ff", "--squash"} {
+				git(10, "checkout", "-q", "-B", "merged", "main")
+				git(10, "merge", "-q", how, "release")
+				if how == "--squash" {
+					git(10, "commit", "-qm", "squash")
+				}
+				expect("merged "+how, "push", 10, false)
+				expect("forgotten "+how, "push", 12, true)
+				git(12, "checkout", "-q", "-B", "other")
+				git(12, "commit", "-qm", "other work", "--allow-empty")
+				git(12, "checkout", "-q", "--detach", "merged")
+				git(12, "merge", "-q", "--no-ff", "-m", "another pull request", "other")
+				expect("another pull request "+how, "pull_request", 12, true)
+				git(12, "tag", "v0.2.0")
+				expect("published "+how, "push", 20, false)
+				git(12, "tag", "-d", "v0.2.0")
+			}
+		})
+	}
+}
+
 func TestAPIReference(t *testing.T) {
 	dir := t.TempDir()
 	writeFile(t, dir, "go.mod", "module example.com/ref\n\ngo 1.26\n")
