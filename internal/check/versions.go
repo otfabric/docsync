@@ -225,14 +225,26 @@ func Security(r *Repo) []finding.Finding {
 var (
 	releaseRE = regexp.MustCompile(`^v\d+\.\d+\.\d+$`)
 	bumpRE    = regexp.MustCompile(`(?i)^(built on|built with|bump|go-[a-z0-9-]+ v\d)`)
+	statusRE  = regexp.MustCompile(`^\*\*Status:\*\*(.*)$`)
 )
 
 // Now is the clock of the release check (tests replace it).
 var Now = time.Now
 
+// draft is the status of a section under development, draftLine its line.
+const (
+	draft     = "draft"
+	draftLine = "**Status:** " + draft
+)
+
 // Release checks RELEASE.md (DS-REL): a section that repeats most of the
-// previous release's bullets word for word, and a newest section that is still not tagged a day
-// after it was committed.
+// previous release's bullets word for word, a newest section that is still not
+// tagged a day after it was committed or finalized, and a draft section that
+// is tagged or not the newest.
+//
+// A section is a draft while a line "**Status:** draft" stands between its
+// heading and its notes. A release under development stays a draft as long as
+// it takes; the day to tag it starts with the commit that removes the line.
 func Release(r *Repo) []finding.Finding {
 	d := r.ReadDoc("RELEASE.md")
 	if d == nil {
@@ -242,6 +254,9 @@ func Release(r *Repo) []finding.Finding {
 		version string
 		line    int
 		bullets map[string]int
+		status  string // of the Status line, "" without one
+		sline   int    // its line
+		head    bool   // reading the lines before the notes
 	}
 	var secs []*section
 	var cur *section
@@ -252,13 +267,22 @@ func Release(r *Repo) []finding.Finding {
 		if strings.HasPrefix(l, "## ") {
 			v := strings.TrimSpace(l[3:])
 			if f := strings.Fields(v); len(f) > 0 && releaseRE.MatchString(f[0]) {
-				cur = &section{version: f[0], line: i + 1, bullets: map[string]int{}}
+				cur = &section{version: f[0], line: i + 1, bullets: map[string]int{}, head: true}
 				secs = append(secs, cur)
 				continue
 			}
 			cur = nil
 		}
-		if cur != nil && strings.HasPrefix(l, "- ") {
+		if cur == nil {
+			continue
+		}
+		if strings.HasPrefix(l, "- ") || strings.HasPrefix(l, "#") || strings.TrimSpace(l) == "---" {
+			cur.head = false
+		}
+		if m := statusRE.FindStringSubmatch(l); m != nil && cur.head && cur.sline == 0 {
+			cur.status, cur.sline = strings.TrimSpace(m[1]), i+1
+		}
+		if strings.HasPrefix(l, "- ") {
 			b := strings.Join(strings.Fields(l[2:]), " ")
 			if _, dup := cur.bullets[b]; !dup {
 				cur.bullets[b] = i + 1
@@ -289,15 +313,55 @@ func Release(r *Repo) []finding.Finding {
 				Message: fmt.Sprintf("%s repeats %d of its %d bullets from %s word for word", newer.version, repeated, total, older.version)})
 		}
 	}
+	for i, sec := range secs {
+		if sec.sline == 0 {
+			continue
+		}
+		v, _ := gitinfo.Parse(sec.version)
+		msg := ""
+		switch {
+		case sec.status != draft:
+			msg = fmt.Sprintf("%s has status %q: the only status is %q, and a finalized section has no Status line", sec.version, sec.status, draft)
+		case r.Git != nil && r.Git.HasTag(v):
+			msg = fmt.Sprintf("%s is tagged but its notes are still marked as a draft: remove the Status line", sec.version)
+		case i > 0:
+			msg = fmt.Sprintf("%s is marked as a draft but is not the newest section: only the next release can be a draft", sec.version)
+		default:
+			continue
+		}
+		out = append(out, finding.Finding{Rule: "DS-REL", File: d.Path, Line: sec.sline, Subject: sec.version, Message: msg})
+	}
 	if len(secs) > 0 && r.Git != nil && len(r.Git.Tags()) > 0 {
 		top := secs[0]
 		v, _ := gitinfo.Parse(top.version)
-		if !r.Git.HasTag(v) {
-			if at, ok := r.Git.Added(d.Path, "## "+top.version); ok && Now().Sub(at) > 24*time.Hour {
+		if !r.Git.HasTag(v) && top.status != draft {
+			if at, ok := finalized(r.Git, d.Path, "## "+top.version); ok && Now().Sub(at) > 24*time.Hour {
 				out = append(out, finding.Finding{Rule: "DS-REL", File: d.Path, Line: top.line, Subject: top.version,
-					Message: fmt.Sprintf("%s has release notes since %s but is not tagged: release it or fold the notes into the next release", top.version, at.UTC().Format(time.DateOnly))})
+					Message: fmt.Sprintf("%s has release notes since %s but is not tagged: release it, mark it as a draft (a line `**Status:** draft`) or fold the notes into the next release", top.version, at.UTC().Format(time.DateOnly))})
 			}
 		}
 	}
 	return out
+}
+
+// finalized returns when the notes under heading in file were committed, or
+// when the newest draft mark of file was removed if that was later. It returns
+// false when there is no such commit, or when the mark is removed in the work
+// tree only.
+func finalized(g *gitinfo.Repo, file, heading string) (time.Time, bool) {
+	at, ok := g.Added(file, heading)
+	if !ok {
+		return time.Time{}, false
+	}
+	marked, changed, ok := g.LastLine(file, draftLine)
+	if !ok {
+		return at, true
+	}
+	if marked {
+		return time.Time{}, false
+	}
+	if changed.After(at) {
+		return changed, true
+	}
+	return at, true
 }

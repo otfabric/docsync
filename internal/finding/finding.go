@@ -40,7 +40,7 @@ var Rules = []struct{ ID, Title string }{
 	{"DS-SIG", "Signatures written in the documents match the code"},
 	{"DS-VER", "Go and OT Fabric dependency versions in the documents match go.mod"},
 	{"DS-SEC", "SECURITY.md names security@otfabric.io and supports the latest minor"},
-	{"DS-REL", "RELEASE.md: no bullet repeated from the previous release, no stale untagged section"},
+	{"DS-REL", "RELEASE.md: no bullet repeated from the previous release, no stale untagged section, no draft that is tagged or not the newest"},
 	{"DS-CMD", "Every command of a CLI is documented"},
 	{"DS-FLAG", "Every flag of a CLI is documented"},
 	{"DS-EX", "CLI command lines in the documents run: known commands, known flags, required flags set"},

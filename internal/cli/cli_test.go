@@ -236,6 +236,77 @@ func TestGitChecks(t *testing.T) {
 	}
 }
 
+// TestReleaseDraft follows a release section from draft to tag: a draft has no
+// time limit, finalizing it starts the day to tag it, and a tagged section is
+// not a draft. No step needs a finding of another to be accepted.
+func TestReleaseDraft(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	dir := t.TempDir()
+	git := func(date string, args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com", "GIT_COMMITTER_NAME=t",
+			"GIT_COMMITTER_EMAIL=t@example.com", "GIT_AUTHOR_DATE="+date, "GIT_COMMITTER_DATE="+date)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	notes := func(status string) {
+		t.Helper()
+		writeFile(t, dir, "RELEASE.md", "# Releases\n\n## v0.2.0\n\n"+status+"**Date:** 2026-01-02\n\n- New.\n- A line `**Status:** draft` marks a draft.\n\n---\n\n## v0.1.0\n\n- First.\n\n---\n")
+	}
+	defer func(f func() time.Time) { check.Now = f }(check.Now)
+	// expect runs the check at day n of January 2026; want "" is no finding.
+	expect := func(step string, n int, want string) {
+		t.Helper()
+		check.Now = func() time.Time { return time.Date(2026, 1, n, 12, 0, 0, 0, time.UTC) }
+		_, out, _ := run(t, "check", "--rules", "DS-REL", dir)
+		if want == "" && strings.Contains(out, "DS-REL: ") || !strings.Contains(out, want) {
+			t.Errorf("%s, day %d: want %q in:\n%s", step, n, want, out)
+		}
+	}
+	const draft, stale = "**Status:** draft\n", "is not tagged"
+	git("2026-01-01T00:00:00Z", "init", "-q")
+	writeFile(t, dir, "RELEASE.md", "# Releases\n\n## v0.1.0\n\n- First.\n\n---\n")
+	git("2026-01-01T00:00:00Z", "add", ".")
+	git("2026-01-01T00:00:00Z", "commit", "-qm", "v0.1.0")
+	git("2026-01-01T00:00:00Z", "tag", "v0.1.0")
+
+	notes("")
+	git("2026-01-02T00:00:00Z", "commit", "-qam", "notes")
+	expect("finalized", 2, "")
+	expect("forgotten", 4, "v0.2.0 has release notes since 2026-01-02 but "+stale)
+	notes("**Status:** Draft\n")
+	expect("another status", 4, `v0.2.0 has status "Draft"`)
+	notes(draft)
+	expect("marked in the work tree", 4, "")
+	git("2026-01-04T00:00:00Z", "commit", "-qam", "draft")
+	expect("draft", 28, "")
+	notes("")
+	expect("finalized in the work tree", 28, "")
+	git("2026-01-28T00:00:00Z", "commit", "-qam", "finalize")
+	expect("finalized", 28, "")
+	expect("finalized and forgotten", 30, "v0.2.0 has release notes since 2026-01-28 but "+stale)
+	git("2026-01-28T00:00:00Z", "tag", "v0.2.0")
+	expect("tagged", 30, "")
+	// The next section was never a draft: the mark of the one before it does
+	// not count.
+	next := "# Releases\n\n## v0.3.0\n\n- Next.\n\n---\n\n## v0.2.0\n\n- New.\n\n---\n"
+	writeFile(t, dir, "RELEASE.md", next)
+	expect("not committed", 30, "")
+	git("2026-01-30T00:00:00Z", "commit", "-qam", "v0.3.0")
+	expect("never a draft", 30, "")
+	expect("never a draft and forgotten", 31, "v0.3.0 has release notes since 2026-01-30 but "+stale)
+	notes(draft)
+	expect("tagged draft", 30, "v0.2.0 is tagged but its notes are still marked as a draft")
+	git("2026-01-30T00:00:00Z", "tag", "-d", "v0.2.0")
+	writeFile(t, dir, "RELEASE.md", "# Releases\n\n## v0.3.0\n\n"+draft+"\n- Next.\n\n---\n\n## v0.2.0\n\n"+draft+"\n- New.\n\n---\n")
+	expect("two drafts", 30, "v0.2.0 is marked as a draft but is not the newest section")
+}
+
 func TestAPIReference(t *testing.T) {
 	dir := t.TempDir()
 	writeFile(t, dir, "go.mod", "module example.com/ref\n\ngo 1.26\n")
