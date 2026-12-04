@@ -156,9 +156,7 @@ func TestTemplate(t *testing.T) {
 // TestGitChecks covers the checks that read tags and history: the
 // supported-versions table and an untagged release section.
 func TestGitChecks(t *testing.T) {
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("no git")
-	}
+	requireGit(t)
 	dir := t.TempDir()
 	writeFile(t, dir, "SECURITY.md", "Report to security@otfabric.io.\n\n| Version | Supported |\n|---|---|\n| 0.1.x | Yes |\n")
 	writeFile(t, dir, "RELEASE.md", "# Releases\n\n## v0.2.0\n\n- New.\n\n---\n\n## v0.1.0\n\n- First.\n")
@@ -240,9 +238,7 @@ func TestGitChecks(t *testing.T) {
 // time limit, finalizing it starts the day to tag it, and a tagged section is
 // not a draft. No step needs a finding of another to be accepted.
 func TestReleaseDraft(t *testing.T) {
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("no git")
-	}
+	requireGit(t)
 	dir := t.TempDir()
 	git := func(date string, args ...string) {
 		t.Helper()
@@ -312,9 +308,7 @@ func TestReleaseDraft(t *testing.T) {
 // longer than that, passes; notes that were merged and forgotten do not, in no
 // pull request.
 func TestReleasePullRequest(t *testing.T) {
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("no git")
-	}
+	requireGit(t)
 	for _, from := range []string{"draft", "heading"} {
 		t.Run(from, func(t *testing.T) {
 			dir := t.TempDir()
@@ -451,5 +445,18 @@ func writeFile(t *testing.T, dir, rel, content string) {
 	}
 	if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// requireGit skips a test that needs git when git is not on PATH, and fails it
+// instead when DOCSYNC_REQUIRE_GIT=1, so a CI job can make the prerequisite
+// mandatory (TEST-007).
+func requireGit(t *testing.T) {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		if os.Getenv("DOCSYNC_REQUIRE_GIT") == "1" {
+			t.Fatalf("DOCSYNC_REQUIRE_GIT=1 but git is not on PATH: %v", err)
+		}
+		t.Skip("no git (set DOCSYNC_REQUIRE_GIT=1 to fail instead)")
 	}
 }
