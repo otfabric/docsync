@@ -14,9 +14,7 @@ import (
 // heading that was added, removed and added again dates from the last
 // addition, and one that is back but not committed has no date.
 func TestAdded(t *testing.T) {
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("no git")
-	}
+	requireGit(t)
 	top := t.TempDir()
 	// The checked directory is a nested module, as in a CLI under cmd/.
 	dir := filepath.Join(top, "cmd", "tool")
@@ -84,9 +82,7 @@ func TestAdded(t *testing.T) {
 
 // TestLastLine dates the last commit that added or removed a whole line.
 func TestLastLine(t *testing.T) {
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("no git")
-	}
+	requireGit(t)
 	dir := t.TempDir()
 	git := func(date string, args ...string) {
 		t.Helper()
@@ -141,5 +137,18 @@ func TestLastLine(t *testing.T) {
 	}
 	if _, _, ok := (&Repo{Dir: t.TempDir()}).LastLine(file, mark); ok {
 		t.Error("git fails: no date")
+	}
+}
+
+// requireGit skips a test that needs git when git is not on PATH, and fails it
+// instead when DOCSYNC_REQUIRE_GIT=1, so a CI job can make the prerequisite
+// mandatory (TEST-007).
+func requireGit(t *testing.T) {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		if os.Getenv("DOCSYNC_REQUIRE_GIT") == "1" {
+			t.Fatalf("DOCSYNC_REQUIRE_GIT=1 but git is not on PATH: %v", err)
+		}
+		t.Skip("no git (set DOCSYNC_REQUIRE_GIT=1 to fail instead)")
 	}
 }
